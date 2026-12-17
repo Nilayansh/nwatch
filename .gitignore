@@ -1,0 +1,8 @@
+.venv/
+nwatch-esp32c3/
+nwatch-source/.pio/
+nwatch_app/build/
+nwatch_app/.dart_tool/
+nwatch_app/android/.gradle/
+nwatch_app/android/local.properties
+.DS_Store
