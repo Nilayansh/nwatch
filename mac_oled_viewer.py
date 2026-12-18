@@ -12,6 +12,7 @@ import threading
 import urllib.parse
 
 import serial
+import serial.tools.list_ports
 
 W, H = 128, 64
 HDR = b"\nNW!"
@@ -26,10 +27,21 @@ ser_handle = None
 def find_port():
     if len(sys.argv) > 1:
         return sys.argv[1]
+    ports = list(serial.tools.list_ports.comports())
+    for p in ports:
+        desc = f"{p.device} {p.description} {p.manufacturer or ''}".lower()
+        if any(k in desc for k in ("usbmodem", "ttyacm", "ttyusb", "espressif", "jtag", "cp210", "ch340")):
+            return p.device
     candidates = sorted(
-        glob.glob("/dev/cu.usbmodem*") + glob.glob("/dev/cu.usbserial*") + glob.glob("/dev/cu.SLAB*")
+        glob.glob("/dev/cu.usbmodem*")
+        + glob.glob("/dev/cu.usbserial*")
+        + glob.glob("/dev/cu.SLAB*")
+        + glob.glob("/dev/ttyACM*")
+        + glob.glob("/dev/ttyUSB*")
     )
-    return candidates[0] if candidates else None
+    if candidates:
+        return candidates[0]
+    return ports[0].device if ports else None
 
 
 def reader_loop(ser):
@@ -180,7 +192,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 if __name__ == "__main__":
     p = find_port()
     if not p:
-        print("No ESP32-C3 USB serial port found (/dev/cu.usbmodem*). Plug in your ESP32-C3 first!")
+        print("No ESP32-C3 USB serial port found (pass port explicitly, e.g. COM5 or /dev/ttyACM0).")
         sys.exit(1)
     ser_handle = serial.Serial(p, 115200, timeout=0.05, dsrdtr=False, rtscts=False)
     ser_handle.dtr = True

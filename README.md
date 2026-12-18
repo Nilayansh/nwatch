@@ -1,6 +1,6 @@
 # NWatch C3 — Cozy Cyberdeck Smartwatch & Android Companion
 
-> Custom ESP32-C3 smartwatch OS, Flutter Android companion app, and live macOS USB OLED simulator — built as a single unified monorepo so firmware and app stay in sync.
+> Custom ESP32-C3 smartwatch OS, Flutter Android companion app, and live cross-platform USB OLED simulator — built as a single unified monorepo so firmware and app stay in sync.
 
 ---
 
@@ -26,8 +26,8 @@
 - **Animated Watchface Previews** mirroring the actual watchfaces live in the app.
 - **Remote Screen Lock** via Android `DevicePolicyManager`.
 
-### Live Mac USB OLED Mirror (`mac_oled_viewer.py`)
-- Streams the live 128×64 OLED framebuffer over USB Serial (`\nNW!`) to `http://127.0.0.1:8765` with keyboard/click controls (`A`/`←`, `S`/`Enter`, `D`/`→`, `W`/`Backspace`, `E`) — develop and test the watch UI without soldering buttons or OLED first.
+### Live USB OLED Mirror (`mac_oled_viewer.py` — Windows / macOS / Linux)
+- Streams the live 128×64 OLED framebuffer over USB Serial (`\nNW!`) to `http://127.0.0.1:8765` with keyboard/click controls (`A`/`←`, `S`/`Enter`, `D`/`→`, `W`/`Backspace`, `E`) — auto-detects ESP32-C3 serial ports across macOS, Linux, and Windows so you can develop and test the watch UI without soldering buttons or OLED first.
 
 ---
 
@@ -65,8 +65,9 @@ cd nwatch-source
 pio run -t upload
 ```
 
-### 2. Run Live Mac USB OLED Viewer (Optional)
+### 2. Run Live USB OLED Viewer (Optional — Windows / macOS / Linux)
 ```bash
+pip install pyserial
 python3 mac_oled_viewer.py
 # Open http://127.0.0.1:8765 in your browser
 ```
