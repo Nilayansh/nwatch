@@ -88,6 +88,7 @@ class WatchBleService extends ChangeNotifier {
   VoidCallback? onFindPhoneEvent;
   VoidCallback? onAckNoticeEvent;
   ValueChanged<int>? onMediaControlEvent;
+  VoidCallback? onLockDeviceEvent;
   VoidCallback? onConnectedCallback;
 
   Future<bool> ensureBlePermissions() async {
@@ -165,34 +166,40 @@ class WatchBleService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final savedId = prefs.getString('last_watch_id');
 
-    await _scanSub?.cancel();
-    _scanSub = FlutterBluePlus.scanResults.listen((results) {
-      discovered = results
-          .where((r) => r.device.platformName.isNotEmpty)
-          .toList()
-        ..sort((a, b) => b.rssi.compareTo(a.rssi));
-      // Auto-connect if we spot NWatch C3 or saved watch ID
-      for (final r in results) {
-        if (r.device.platformName.toLowerCase().contains('nwatch') ||
-            (savedId != null && r.device.remoteId.str == savedId)) {
-          stopScan();
-          connectTo(r.device);
-          break;
+    try {
+      await _scanSub?.cancel();
+      _scanSub = FlutterBluePlus.scanResults.listen((results) {
+        discovered = results
+            .where((r) => r.device.platformName.isNotEmpty)
+            .toList()
+          ..sort((a, b) => b.rssi.compareTo(a.rssi));
+        // Auto-connect if we spot NWatch C3 or saved watch ID
+        for (final r in results) {
+          if (r.device.platformName.toLowerCase().contains('nwatch') ||
+              (savedId != null && r.device.remoteId.str == savedId)) {
+            stopScan();
+            connectTo(r.device);
+            break;
+          }
         }
+        notifyListeners();
+      }, onError: (_) {});
+
+      await FlutterBluePlus.startScan(timeout: Duration(seconds: timeoutSeconds));
+    } catch (_) {
+    } finally {
+      scanning = false;
+      if (!connected && !connecting) {
+        statusLabel = discovered.isEmpty ? 'No watches nearby' : 'Pick your watch below';
       }
       notifyListeners();
-    });
-
-    await FlutterBluePlus.startScan(timeout: Duration(seconds: timeoutSeconds));
-    scanning = false;
-    if (!connected && !connecting) {
-      statusLabel = discovered.isEmpty ? 'No watches nearby' : 'Pick your watch below';
     }
-    notifyListeners();
   }
 
   Future<void> stopScan() async {
-    await FlutterBluePlus.stopScan();
+    try {
+      await FlutterBluePlus.stopScan();
+    } catch (_) {}
     scanning = false;
     notifyListeners();
   }
@@ -217,7 +224,7 @@ class WatchBleService extends ChangeNotifier {
           notifyListeners();
           _scheduleReconnect();
         }
-      });
+      }, onError: (_) {});
 
       final services = await dev.discoverServices();
       for (final s in services) {
@@ -240,7 +247,7 @@ class WatchBleService extends ChangeNotifier {
       if (_txChar != null) {
         await _txChar!.setNotifyValue(true);
         await _txSub?.cancel();
-        _txSub = _txChar!.lastValueStream.listen(_onStatusBytes);
+        _txSub = _txChar!.lastValueStream.listen(_onStatusBytes, onError: (_) {});
         final initial = await _txChar!.read();
         _onStatusBytes(initial);
       }
@@ -272,6 +279,7 @@ class WatchBleService extends ChangeNotifier {
       if (snap.eventCode == 1) onFindPhoneEvent?.call();
       if (snap.eventCode == 2) onAckNoticeEvent?.call();
       if (snap.eventCode >= 3 && snap.eventCode <= 8) onMediaControlEvent?.call(snap.eventCode);
+      if (snap.eventCode == 9) onLockDeviceEvent?.call();
     }
     _lastHandledEventSeq = snap.eventSeq;
     notifyListeners();
@@ -280,7 +288,9 @@ class WatchBleService extends ChangeNotifier {
   Future<void> disconnect() async {
     _userDisconnected = true;
     _reconnectTimer?.cancel();
-    await _device?.disconnect();
+    try {
+      await _device?.disconnect();
+    } catch (_) {}
     connected = false;
     _rxChar = null;
     _txChar = null;
@@ -291,7 +301,9 @@ class WatchBleService extends ChangeNotifier {
   Future<void> _write(List<int> bytes) async {
     final rx = _rxChar;
     if (rx == null || !connected) return;
-    await rx.write(bytes, withoutResponse: rx.properties.writeWithoutResponse);
+    try {
+      await rx.write(bytes, withoutResponse: rx.properties.writeWithoutResponse);
+    } catch (_) {}
   }
 
   Future<void> syncTime() async {

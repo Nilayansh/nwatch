@@ -19,7 +19,7 @@ class NWatchDeckApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'NWatch Deck',
+      title: 'NWatch',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         scaffoldBackgroundColor: DeckPalette.cream,
@@ -95,7 +95,7 @@ class _SplashIntroState extends State<SplashIntro> with SingleTickerProviderStat
                     ),
                     const SizedBox(height: 14),
                     const Text(
-                      'NWATCH DECK',
+                      'NWATCH',
                       style: TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.w900,
@@ -168,6 +168,7 @@ class _CyberdeckHomeState extends State<CyberdeckHome> with WidgetsBindingObserv
 
   int _tab = 0;
   bool _notifAccess = false;
+  bool _lockAdmin = false;
   bool _ringingPhone = false;
   int _phoneBatt = -1;
   List<InstalledAppInfo> _installedApps = [];
@@ -179,11 +180,37 @@ class _CyberdeckHomeState extends State<CyberdeckHome> with WidgetsBindingObserv
     text: 'COFFEE + CODE AT 4PM',
   );
   final Uint8List _artBytes = Uint8List(256); // 64x32 (64 cols * 4 pages)
+  final List<Uint8List> _artUndo = [];
+  final List<Uint8List> _artRedo = [];
   bool _eraseMode = false;
   int _brushSize = 1; // 1, 2, or 3
   bool _drawingOnCanvas = false;
   int? _lastDrawX;
   int? _lastDrawY;
+
+  void _pushArtHistory() {
+    _artUndo.add(Uint8List.fromList(_artBytes));
+    if (_artUndo.length > 40) {
+      _artUndo.removeAt(0);
+    }
+    _artRedo.clear();
+  }
+
+  void _undoArt() {
+    if (_artUndo.isEmpty) return;
+    setState(() {
+      _artRedo.add(Uint8List.fromList(_artBytes));
+      _artBytes.setAll(0, _artUndo.removeLast());
+    });
+  }
+
+  void _redoArt() {
+    if (_artRedo.isEmpty) return;
+    setState(() {
+      _artUndo.add(Uint8List.fromList(_artBytes));
+      _artBytes.setAll(0, _artRedo.removeLast());
+    });
+  }
 
   // Local optimistic UI states
   int _brightness = 1;
@@ -229,13 +256,16 @@ class _CyberdeckHomeState extends State<CyberdeckHome> with WidgetsBindingObserv
   }
 
   Future<void> _boot() async {
+    // Let the splash FadeTransition finish smoothly before heavy platform calls.
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
     await bridge.init();
     final prefs = await SharedPreferences.getInstance();
     final savedCity = prefs.getString('weather_city');
     if (savedCity != null && savedCity.isNotEmpty) _cityCtrl.text = savedCity;
     _notifAccess = await bridge.isNotificationAccessEnabled();
+    _lockAdmin = await bridge.isLockAdminEnabled();
     _phoneBatt = await bridge.getPhoneBattery();
-    _installedApps = await bridge.getInstalledApps();
     _refreshWeather(pushToWatch: false);
 
     ble.addListener(_onBleChanged);
@@ -251,6 +281,14 @@ class _CyberdeckHomeState extends State<CyberdeckHome> with WidgetsBindingObserv
     };
     ble.onMediaControlEvent = (code) {
       bridge.sendMediaControl(code);
+    };
+    ble.onLockDeviceEvent = () async {
+      final ok = await bridge.lockDevice();
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Enable Phone Lock permission in Deck tab first')),
+        );
+      }
     };
     ble.onConnectedCallback = () async {
       await ble.syncTime();
@@ -282,6 +320,10 @@ class _CyberdeckHomeState extends State<CyberdeckHome> with WidgetsBindingObserv
     });
 
     if (mounted) setState(() {});
+
+    // Load installed apps list in background without delaying home UI.
+    final apps = await bridge.getInstalledApps();
+    if (mounted) setState(() => _installedApps = apps);
   }
 
   void _onBleChanged() {
@@ -301,10 +343,12 @@ class _CyberdeckHomeState extends State<CyberdeckHome> with WidgetsBindingObserv
   void didChangeAppLifecycleState(AppLifecycleState state) async {
     if (state == AppLifecycleState.resumed) {
       final access = await bridge.isNotificationAccessEnabled();
+      final lockAdm = await bridge.isLockAdminEnabled();
       final batt = await bridge.getPhoneBattery();
       if (mounted) {
         setState(() {
           _notifAccess = access;
+          _lockAdmin = lockAdm;
           _phoneBatt = batt;
         });
       }
@@ -520,7 +564,7 @@ class _CyberdeckHomeState extends State<CyberdeckHome> with WidgetsBindingObserv
                   children: [
                     const Flexible(
                       child: Text(
-                        'NWATCH DECK',
+                        'NWATCH',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -678,6 +722,14 @@ class _CyberdeckHomeState extends State<CyberdeckHome> with WidgetsBindingObserv
                               ? () => _refreshWeather(pushToWatch: true)
                               : null,
                         ),
+                        if (!_lockAdmin)
+                          CyberButton(
+                            compact: true,
+                            label: 'ENABLE LOCK',
+                            icon: Icons.lock_outline,
+                            color: DeckPalette.peach,
+                            onPressed: bridge.requestLockAdmin,
+                          ),
                       ],
                     ),
                   ],
@@ -1240,6 +1292,7 @@ class _CyberdeckHomeState extends State<CyberdeckHome> with WidgetsBindingObserv
 
                     return Listener(
                       onPointerDown: (e) {
+                        _pushArtHistory();
                         setState(() => _drawingOnCanvas = true);
                         handlePoint(e.localPosition, start: true);
                       },
@@ -1275,27 +1328,53 @@ class _CyberdeckHomeState extends State<CyberdeckHome> with WidgetsBindingObserv
                 children: [
                   CyberButton(
                     compact: true,
+                    label: 'UNDO',
+                    icon: Icons.undo,
+                    color: DeckPalette.softWhite,
+                    onPressed: _artUndo.isNotEmpty ? _undoArt : null,
+                  ),
+                  CyberButton(
+                    compact: true,
+                    label: 'REDO',
+                    icon: Icons.redo,
+                    color: DeckPalette.softWhite,
+                    onPressed: _artRedo.isNotEmpty ? _redoArt : null,
+                  ),
+                  CyberButton(
+                    compact: true,
                     label: 'SMILEY',
                     color: DeckPalette.cyan,
-                    onPressed: () => setState(() => _seedDefaultArt(0)),
+                    onPressed: () {
+                      _pushArtHistory();
+                      setState(() => _seedDefaultArt(0));
+                    },
                   ),
                   CyberButton(
                     compact: true,
                     label: 'HEART',
                     color: DeckPalette.peach,
-                    onPressed: () => setState(() => _seedDefaultArt(1)),
+                    onPressed: () {
+                      _pushArtHistory();
+                      setState(() => _seedDefaultArt(1));
+                    },
                   ),
                   CyberButton(
                     compact: true,
                     label: 'SKULL',
                     color: DeckPalette.ochre,
-                    onPressed: () => setState(() => _seedDefaultArt(2)),
+                    onPressed: () {
+                      _pushArtHistory();
+                      setState(() => _seedDefaultArt(2));
+                    },
                   ),
                   CyberButton(
                     compact: true,
                     label: 'CLEAR',
                     color: DeckPalette.softWhite,
-                    onPressed: () => setState(() => _artBytes.fillRange(0, 256, 0)),
+                    onPressed: () {
+                      _pushArtHistory();
+                      setState(() => _artBytes.fillRange(0, 256, 0));
+                    },
                   ),
                   CyberButton(
                     compact: true,
@@ -1315,46 +1394,12 @@ class _CyberdeckHomeState extends State<CyberdeckHome> with WidgetsBindingObserv
 
   Widget _buildFacesTab() {
     final activeFace = ble.status?.watchface ?? 0;
-    const cardColors = [
-      DeckPalette.sage,
-      DeckPalette.cyan,
-      DeckPalette.ochre,
-      DeckPalette.peach,
-    ];
-    return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 1.55,
-      ),
-      itemCount: _faceNames.length,
-      itemBuilder: (_, i) {
-        final selected = i == activeFace;
-        return CyberdeckCard(
-          color: selected ? DeckPalette.ochre : cardColors[i % cardColors.length].withValues(alpha: 0.45),
-          showBrackets: selected,
-          onTap: ble.connected ? () => ble.setWatchface(i) : null,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                selected ? Icons.watch : Icons.watch_outlined,
-                color: DeckPalette.ink,
-                size: 28,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _faceNames[i],
-                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: DeckPalette.ink),
-              ),
-              if (selected)
-                const Text('ACTIVE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-            ],
-          ),
-        );
-      },
+    return _FacesGrid(
+      faceNames: _faceNames,
+      activeFace: activeFace,
+      connected: ble.connected,
+      isActive: _tab == 3,
+      onSelect: (i) => ble.setWatchface(i),
     );
   }
 
@@ -1429,4 +1474,385 @@ class _PixelArtPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PixelArtPainter oldDelegate) => true;
+}
+
+class _FacesGrid extends StatefulWidget {
+  final List<String> faceNames;
+  final int activeFace;
+  final bool connected;
+  final bool isActive;
+  final ValueChanged<int> onSelect;
+
+  const _FacesGrid({
+    required this.faceNames,
+    required this.activeFace,
+    required this.connected,
+    required this.isActive,
+    required this.onSelect,
+  });
+
+  @override
+  State<_FacesGrid> createState() => _FacesGridState();
+}
+
+class _FacesGridState extends State<_FacesGrid> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 60),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isActive) _ctrl.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FacesGrid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !_ctrl.isAnimating) {
+      _ctrl.repeat();
+    } else if (!widget.isActive && _ctrl.isAnimating) {
+      _ctrl.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const cardColors = [
+      DeckPalette.sage,
+      DeckPalette.cyan,
+      DeckPalette.ochre,
+      DeckPalette.peach,
+    ];
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final t = _ctrl.value * 60.0;
+        return GridView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 1.05,
+          ),
+          itemCount: widget.faceNames.length,
+          itemBuilder: (_, i) {
+            final selected = i == widget.activeFace;
+            return CyberdeckCard(
+              color: selected
+                  ? DeckPalette.ochre
+                  : cardColors[i % cardColors.length].withValues(alpha: 0.45),
+              padding: const EdgeInsets.all(10),
+              showBrackets: selected,
+              onTap: widget.connected ? () => widget.onSelect(i) : null,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Center(
+                      child: AspectRatio(
+                        aspectRatio: 2.0,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0E141B),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: DeckPalette.ink, width: 2),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: CustomPaint(
+                            painter: _WatchfacePreviewPainter(i, t),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          widget.faceNames[i],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13,
+                            color: DeckPalette.ink,
+                          ),
+                        ),
+                      ),
+                      if (selected)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: DeckPalette.ink,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'ACTIVE',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              color: DeckPalette.cyan,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _WatchfacePreviewPainter extends CustomPainter {
+  final int face;
+  final double t;
+  _WatchfacePreviewPainter(this.face, this.t);
+
+  void _drawText(
+    Canvas canvas,
+    String text,
+    Offset offset,
+    double fontSize, {
+    Color color = DeckPalette.cyan,
+    FontWeight weight = FontWeight.w800,
+    double letterSpacing = 0.5,
+  }) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: weight,
+          fontFamily: 'monospace',
+          letterSpacing: letterSpacing,
+          height: 1.0,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, offset);
+  }
+
+  void _drawCenteredText(
+    Canvas canvas,
+    String text,
+    double width,
+    double y,
+    double fontSize, {
+    Color color = DeckPalette.cyan,
+    FontWeight weight = FontWeight.w800,
+    double letterSpacing = 0.5,
+  }) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: weight,
+          fontFamily: 'monospace',
+          letterSpacing: letterSpacing,
+          height: 1.0,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset((width - tp.width) / 2, y));
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 128.0;
+    final sy = size.height / 64.0;
+    final stroke = Paint()
+      ..color = DeckPalette.cyan
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+    final fill = Paint()..color = DeckPalette.cyan;
+    final dimFill = Paint()..color = DeckPalette.cyan.withValues(alpha: 0.45);
+
+    final sec = (t.floor() % 60).toString().padLeft(2, '0');
+    final colonVisible = ((t * 2).floor() % 2) == 0;
+    final timeStr = colonVisible ? '12:45' : '12 45';
+
+    switch (face) {
+      case 0: // NORMAL
+        _drawCenteredText(canvas, 'TUE 17 DEC', size.width, 3 * sy, 7.5 * sy);
+        _drawText(canvas, timeStr, Offset(5 * sx, 21 * sy), 21 * sy, letterSpacing: 1.2);
+        _drawText(canvas, sec, Offset(102 * sx, 28 * sy), 12 * sy);
+        _drawText(canvas, '* LINK', Offset(4 * sx, 52 * sy), 7 * sy);
+        _drawText(canvas, 'SLP1', Offset(96 * sx, 52 * sy), 7 * sy);
+        break;
+
+      case 1: // SCAN
+        _drawText(canvas, sec, Offset(106 * sx, 3 * sy), 8 * sy);
+        _drawCenteredText(canvas, '12:45', size.width, 15 * sy, 21 * sy, letterSpacing: 1.4);
+        final phase = t % 2.4;
+        final scanOffset = phase < 0.6 ? -math.sin(phase / 0.6 * math.pi) * 28.0 : 0.0;
+        for (int i = 0; i < 6; i++) {
+          final y = (46 + i * 3 + scanOffset) * sy;
+          canvas.drawLine(Offset(0, y), Offset(size.width, y), stroke..strokeWidth = 1.0);
+        }
+        break;
+
+      case 2: // ANALOG
+        final c = Offset(32 * sx, 33 * sy);
+        final r = 24 * sy;
+        canvas.drawCircle(c, r, stroke);
+        for (int a = 0; a < 12; a++) {
+          final q = a * math.pi * 2 / 12;
+          canvas.drawCircle(
+            Offset(c.dx + math.cos(q) * (r - 3 * sy), c.dy + math.sin(q) * (r - 3 * sy)),
+            1.0,
+            fill,
+          );
+        }
+        final secAngle = t * math.pi * 2 / 60 - math.pi / 2;
+        canvas.drawLine(c, Offset(c.dx + 11 * sx, c.dy - 14 * sy), stroke);
+        canvas.drawLine(c, Offset(c.dx + 8 * sx, c.dy + 6 * sy), stroke);
+        canvas.drawLine(
+          c,
+          Offset(c.dx + math.cos(secAngle) * 20 * sx, c.dy + math.sin(secAngle) * 20 * sy),
+          stroke..strokeWidth = 0.8,
+        );
+        _drawText(canvas, '12:45', Offset(66 * sx, 18 * sy), 14 * sy);
+        _drawText(canvas, 'SEC $sec', Offset(70 * sx, 40 * sy), 8 * sy);
+        break;
+
+      case 3: // PIXEL
+        _drawText(canvas, '12', Offset(4 * sx, 8 * sy), 44 * sy, letterSpacing: 0);
+        _drawText(canvas, '45', Offset(72 * sx, 5 * sy), 24 * sy);
+        _drawText(canvas, sec, Offset(72 * sx, 35 * sy), 24 * sy);
+        break;
+
+      case 4: // MINIMAL
+        _drawCenteredText(canvas, '12:45', size.width, 20 * sy, 22 * sy, letterSpacing: 1.4);
+        _drawText(canvas, sec, Offset(108 * sx, 51 * sy), 8 * sy);
+        break;
+
+      case 5: // DATA
+        _drawText(canvas, 'ESP32-C3', Offset(3 * sx, 2 * sy), 7.5 * sy);
+        canvas.drawRect(Rect.fromLTWH(109 * sx, 3 * sy, 14 * sx, 6 * sy), stroke..strokeWidth = 1.0);
+        canvas.drawRect(Rect.fromLTWH(111 * sx, 4.5 * sy, 9 * sx, 3 * sy), fill);
+        _drawText(canvas, 'TIME 12:45:$sec', Offset(3 * sx, 13 * sy), 7.5 * sy);
+        _drawText(canvas, 'DATE 17/12/2026', Offset(3 * sx, 25 * sy), 7.5 * sy);
+        _drawText(canvas, 'WTH 22C SUN', Offset(3 * sx, 37 * sy), 7.5 * sy);
+        _drawText(canvas, 'PHONE 85%', Offset(3 * sx, 49 * sy), 7.5 * sy);
+        break;
+
+      case 6: // RAIN
+        for (int x = 4; x < 126; x += 10) {
+          final speed = 18.0 + (x % 5) * 6.0;
+          final head = ((t * speed + x * 3) % 72) - 8;
+          final len = 14 + (x % 3) * 8;
+          for (int dy = 0; dy < len; dy += 4) {
+            final y = head - dy;
+            if (y >= 0 && y < 62) {
+              canvas.drawRect(Rect.fromLTWH(x * sx, y * sy, 1.5 * sx, 2.2 * sy), dimFill);
+            }
+          }
+        }
+        _drawCenteredText(canvas, '12:45', size.width, 22 * sy, 18 * sy, letterSpacing: 1.5);
+        break;
+
+      case 7: // MATRIX
+        const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        const laneX = [2, 14, 28, 44, 60, 76, 92, 108, 120];
+        const laneSpeed = [22.0, 34.0, 26.0, 40.0, 29.0, 37.0, 24.0, 31.0, 36.0];
+        for (int lane = 0; lane < laneX.length; lane++) {
+          final head = ((t * laneSpeed[lane] + lane * 13) % 88) - 8;
+          for (int n = 0; n < 4; n++) {
+            final y = head - n * 9;
+            if (y >= -6 && y < 64) {
+              final ch = chars[(lane * 7 + n * 5 + (t * 6).floor()) % chars.length];
+              _drawText(
+                canvas,
+                ch,
+                Offset(laneX[lane] * sx, y * sy),
+                7.2 * sy,
+                color: n == 0 ? DeckPalette.cyan : DeckPalette.sage.withValues(alpha: 0.75),
+              );
+            }
+          }
+        }
+        _drawText(canvas, '12:45', Offset(5 * sx, 21 * sy), 21 * sy, letterSpacing: 1.2);
+        _drawText(canvas, sec, Offset(102 * sx, 28 * sy), 12 * sy);
+        break;
+
+      case 8: // CLOCK
+        final c = Offset(64 * sx, 32 * sy);
+        final r = 28 * sy;
+        canvas.drawCircle(c, r, stroke);
+        _drawText(canvas, '12', Offset(58 * sx, 5 * sy), 7 * sy);
+        _drawText(canvas, '3', Offset(84 * sx, 28 * sy), 7 * sy);
+        _drawText(canvas, '6', Offset(61 * sx, 51 * sy), 7 * sy);
+        _drawText(canvas, '9', Offset(38 * sx, 28 * sy), 7 * sy);
+        final secAngle = t * math.pi * 2 / 60 - math.pi / 2;
+        canvas.drawLine(c, Offset(c.dx + 9 * sx, c.dy - 9 * sy), stroke);
+        canvas.drawLine(c, Offset(c.dx - 15 * sx, c.dy - 8 * sy), stroke);
+        canvas.drawLine(
+          c,
+          Offset(c.dx + math.cos(secAngle) * 23 * sx, c.dy + math.sin(secAngle) * 23 * sy),
+          stroke..strokeWidth = 0.9,
+        );
+        break;
+
+      case 9: // BIGTIME
+        _drawCenteredText(canvas, timeStr, size.width, 16 * sy, 29 * sy, letterSpacing: 1.0);
+        break;
+
+      case 10: // CUBE
+        final ax = t * 0.85;
+        final ay = t * 1.05;
+        final az = t * 0.65;
+        final cax = math.cos(ax), sax = math.sin(ax);
+        final cay = math.cos(ay), say = math.sin(ay);
+        final caz = math.cos(az), saz = math.sin(az);
+        final pts = <Offset>[];
+        for (int i = 0; i < 8; i++) {
+          final x = (i & 1) != 0 ? 1.0 : -1.0;
+          final y = (i & 2) != 0 ? 1.0 : -1.0;
+          final z = (i & 4) != 0 ? 1.0 : -1.0;
+          final y1 = y * cax - z * sax;
+          final z1 = y * sax + z * cax;
+          final x2 = x * cay + z1 * say;
+          final z2 = -x * say + z1 * cay;
+          final x3 = x2 * caz - y1 * saz;
+          final y3 = x2 * saz + y1 * caz;
+          final scale = 58.0 / (z2 + 4.2);
+          pts.add(Offset((32.0 + x3 * scale) * sx, (32.0 + y3 * scale) * sy));
+        }
+        for (int i = 0; i < 8; i++) {
+          for (int bit = 0; bit < 3; bit++) {
+            final j = i ^ (1 << bit);
+            if (i < j) {
+              canvas.drawLine(pts[i], pts[j], stroke..strokeWidth = 1.1);
+            }
+          }
+        }
+        _drawText(canvas, '12', Offset(78 * sx, 4 * sy), 24 * sy);
+        _drawText(canvas, '45', Offset(78 * sx, 34 * sy), 24 * sy);
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WatchfacePreviewPainter oldDelegate) =>
+      oldDelegate.face != face || oldDelegate.t != t;
 }

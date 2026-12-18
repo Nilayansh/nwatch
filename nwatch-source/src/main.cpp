@@ -26,6 +26,14 @@ static bool i2cBusFault=false;
 static bool oledPresent=false;
 static bool invertDisplay=false;
 static Preferences prefs;
+static esp_pm_lock_handle_t usbPmLock=nullptr;
+static bool usbPmLocked=false;
+static void syncUsbPmLock(){
+  if(!usbPmLock)return;
+  bool want=(bool)Serial || Serial.availableForWrite()>=64;
+  if(want&&!usbPmLocked){esp_pm_lock_acquire(usbPmLock);usbPmLocked=true;}
+  else if(!want&&usbPmLocked){esp_pm_lock_release(usbPmLock);usbPmLocked=false;}
+}
 static uint32_t transitionStart=0;
 static uint16_t transitionDuration=213;
 
@@ -64,15 +72,20 @@ static void recoverI2cAndOled(){
   pinMode(OLED_SDA,INPUT_PULLUP);pinMode(OLED_SCL,INPUT_PULLUP);oledInit();sentFbValid=false;
 }
 static uint8_t lastSerialFb[W * H / 8];
+static uint8_t zeroSerialFb[W * H / 8] = {0};
 static bool lastSerialInv=false, lastSerialValid=false;
+static bool displaySleeping=false;
 static void mirrorOledSerial(){
   if(Serial.availableForWrite()<64)return;
-  if(lastSerialValid && lastSerialInv==invertDisplay && memcmp(lastSerialFb,fb,sizeof(fb))==0)return;
-  const uint8_t hdr[5]={'\n','N','W','!',uint8_t(invertDisplay?1:0)};
+  bool off=displaySleeping;
+  const uint8_t*src=off?zeroSerialFb:fb;
+  bool inv=off?false:invertDisplay;
+  if(lastSerialValid && lastSerialInv==inv && memcmp(lastSerialFb,src,sizeof(fb))==0)return;
+  const uint8_t hdr[5]={'\n','N','W','!',uint8_t(inv?1:0)};
   Serial.write(hdr,5);
-  Serial.write(fb,sizeof(fb));
-  memcpy(lastSerialFb,fb,sizeof(fb));
-  lastSerialInv=invertDisplay;
+  Serial.write(src,sizeof(fb));
+  memcpy(lastSerialFb,src,sizeof(fb));
+  lastSerialInv=inv;
   lastSerialValid=true;
 }
 static void flush(){
@@ -209,7 +222,6 @@ static uint32_t lastInteraction=0;
 static bool torchBrightnessForced=false;
 static bool rtcPresent=false,rtcTimeValid=false,rtcInitializedFromFallback=false;
 static uint32_t rtcLastSync=0;
-static bool displaySleeping=false;
 static bool notificationVisible=false;
 static uint32_t notificationShownAt=0;
 static BlePhoneNotification currentNotification={};
@@ -1055,10 +1067,10 @@ static uint32_t sleepTimeoutMs(){
 static void enterDeviceSleep(){
   // Keep NimBLE alive even while temporarily disconnected so bonded iPhones can reconnect.
   if(bleEnabled&&bleInitSucceeded){
-    if(torchBrightnessForced)restoreTorchBrightness();saveConfig();cmd(0xAE);displaySleeping=true;return;
+    if(torchBrightnessForced)restoreTorchBrightness();saveConfig();cmd(0xAE);displaySleeping=true;mirrorOledSerial();return;
   }
   // Never manually light-sleep while a native BLE host/controller is active.
-  if(!blePhoneShutdown()){cmd(0xAE);displaySleeping=true;return;}
+  if(!blePhoneShutdown()){cmd(0xAE);displaySleeping=true;mirrorOledSerial();return;}
   if(torchBrightnessForced)restoreTorchBrightness();saveConfig();cmd(0xAE);delay(20);
   gpio_wakeup_enable((gpio_num_t)BTN_LEFT,GPIO_INTR_LOW_LEVEL);gpio_wakeup_enable((gpio_num_t)BTN_SELECT,GPIO_INTR_LOW_LEVEL);gpio_wakeup_enable((gpio_num_t)BTN_RIGHT,GPIO_INTR_LOW_LEVEL);esp_sleep_enable_gpio_wakeup();esp_light_sleep_start();
   while(!digitalRead(BTN_LEFT)||!digitalRead(BTN_SELECT)||!digitalRead(BTN_RIGHT))delay(5);
@@ -1114,17 +1126,28 @@ static void handle(Key k){
     else if(k==LEFT||k==SELECT||k==RIGHT){
       mediaFlashBtn=(k==LEFT)?1:(k==SELECT)?2:3;
       if(mediaTab==0){
-        uint8_t act=(k==LEFT?BLE_MEDIA_PREV:k==SELECT?BLE_MEDIA_PLAY_PAUSE:BLE_MEDIA_NEXT);
-        bool hidOk=blePhoneSendMedia(act);
-        emitBleEvent(k==LEFT?BLE_EVT_MEDIA_PREV:k==SELECT?BLE_EVT_MEDIA_PLAY:BLE_EVT_MEDIA_NEXT);
-        mediaFeedbackOk=hidOk||blePhoneConnected();
+        if(bleCompanionActive()){
+          emitBleEvent(k==LEFT?BLE_EVT_MEDIA_PREV:k==SELECT?BLE_EVT_MEDIA_PLAY:BLE_EVT_MEDIA_NEXT);
+          mediaFeedbackOk=true;
+        }else{
+          uint8_t act=(k==LEFT?BLE_MEDIA_PREV:k==SELECT?BLE_MEDIA_PLAY_PAUSE:BLE_MEDIA_NEXT);
+          mediaFeedbackOk=blePhoneSendMedia(act);
+        }
       }else if(mediaTab==1){
-        uint8_t act=(k==LEFT?BLE_MEDIA_VOL_DOWN:k==SELECT?BLE_MEDIA_MUTE:BLE_MEDIA_VOL_UP);
-        bool hidOk=blePhoneSendMedia(act);
-        emitBleEvent(k==LEFT?BLE_EVT_MEDIA_VOL_DOWN:k==SELECT?BLE_EVT_MEDIA_MUTE:BLE_EVT_MEDIA_VOL_UP);
-        mediaFeedbackOk=hidOk||blePhoneConnected();
+        if(bleCompanionActive()){
+          emitBleEvent(k==LEFT?BLE_EVT_MEDIA_VOL_DOWN:k==SELECT?BLE_EVT_MEDIA_MUTE:BLE_EVT_MEDIA_VOL_UP);
+          mediaFeedbackOk=true;
+        }else{
+          uint8_t act=(k==LEFT?BLE_MEDIA_VOL_DOWN:k==SELECT?BLE_MEDIA_MUTE:BLE_MEDIA_VOL_UP);
+          mediaFeedbackOk=blePhoneSendMedia(act);
+        }
       }else{
-        mediaFeedbackOk=blePhoneSendMacLock();
+        if(bleCompanionActive()){
+          emitBleEvent(BLE_EVT_LOCK_DEVICE);
+          mediaFeedbackOk=true;
+        }else{
+          mediaFeedbackOk=blePhoneSendMacLock();
+        }
       }
       mediaFeedbackAt=millis();
     }
@@ -1237,8 +1260,8 @@ static void drawNotices(){
   footer("PREV","BACK","NEXT");
 }
 static void drawMedia(){
-  // Top tab bar: [MP3] [VOL] [MAC] + BT status dot
-  const char*tabs[]={"MP3","VOL","MAC"};
+  // Top tab bar: [MP3] [VOL] [LCK] + BT status dot
+  const char*tabs[]={"MP3","VOL","LCK"};
   for(uint8_t i=0;i<3;i++){
     int tx=6+i*32;
     if(i==mediaTab){rect(tx,0,26,9,true);for(int c=0;c<3;c++){char one[2]={tabs[i][c],0};text(one,tx+7+c*4,2);for(int yy=2;yy<7;yy++)for(int xx=tx+7+c*4;xx<tx+10+c*4;xx++)px(xx,yy,!((fb[xx+(yy>>3)*128]>>(yy&7))&1));}}
@@ -1290,14 +1313,14 @@ static void drawMedia(){
     for(int i=0;i<4;i++)for(int y=28-i;y<=33+i;y++)px(100+i,y,fgR);
     for(int x=108;x<=114;x++)px(x,31,fgR);for(int y=28;y<=34;y++)px(111,y,fgR); // +
   }else{
-    // MAC LOCK: big Padlock icon + LOCK MAC
+    // DEVICE LOCK: big Padlock icon + LOCK DEVICE
     rect(36,14,56,34);if(flash)rect(37,15,54,32,true);
     bool fg=!(flash);
     for(int x=58;x<=70;x++){px(x,19,fg);px(x,20,fg);}
     for(int y=20;y<=26;y++){px(58,y,fg);px(59,y,fg);px(69,y,fg);px(70,y,fg);}
     for(int y=26;y<=38;y++)for(int x=55;x<=73;x++)px(x,y,fg);
     for(int y=30;y<=34;y++)px(64,y,!fg);
-    originalCenter("LOCK MAC",49);
+    originalCenter("LOCK DEVICE",49);
   }
   if(mediaFeedbackAt && millis()-mediaFeedbackAt<1200 && !mediaFeedbackOk){
     text("BT OFF",1,58);
@@ -1398,10 +1421,13 @@ static void showBootLoading(){
 
 void setup(){
   setCpuFrequencyMhz(80);
+  Serial.begin(115200);
+  esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP,0,"usb",&usbPmLock);
+  esp_pm_lock_acquire(usbPmLock);usbPmLocked=true;
   esp_pm_config_esp32c3_t pmCfg={.max_freq_mhz=80,.min_freq_mhz=10,.light_sleep_enable=true};
   esp_pm_configure(&pmCfg);
   uint32_t resetReason=uint32_t(esp_reset_reason());
-  Serial.begin(115200);delay(40);Serial.printf("[BOOT] Stage 6.7.2 Native GATT + Back400 reason=%lu cpu=%uMHz heap=%u\n",resetReason,getCpuFrequencyMhz(),ESP.getFreeHeap());
+  delay(40);Serial.printf("[BOOT] Stage 6.7.2 Native GATT + Back400 reason=%lu cpu=%uMHz heap=%u\n",resetReason,getCpuFrequencyMhz(),ESP.getFreeHeap());
   pinMode(BTN_LEFT,INPUT_PULLUP);pinMode(BTN_SELECT,INPUT_PULLUP);pinMode(BTN_RIGHT,INPUT_PULLUP);
   oledInit();loadConfig();rtcInitialize();clear();flush();delay(40);
   resetBootTerminal();typeBootTerminalLine("SYSTEM CHECK 05.26",6,40);
@@ -1418,6 +1444,7 @@ void setup(){
 enum GestureEvent:uint8_t{GESTURE_NONE,GESTURE_RAISE_WRIST,GESTURE_FLICK_LEFT,GESTURE_FLICK_RIGHT};
 static GestureEvent pollGestures(){ return GESTURE_NONE; }
 void loop(){
+  syncUsbPmLock();
   if(bleEnabled&&!bleInitAttempted&&bleInitAt&&int32_t(millis()-bleInitAt)>=0){
     bleInitAttempted=true;Serial.printf("[BLE] deferred init start heap=%u\n",ESP.getFreeHeap());delay(50);bleInitSucceeded=blePhoneInit(bleResetBonds);if(bleInitSucceeded&&bleResetBonds){prefs.putUChar("bondver",64);bleResetBonds=false;}Serial.printf("[BLE] deferred init result=%s heap=%u\n",bleInitSucceeded?"OK":"FAIL",ESP.getFreeHeap());lastInteraction=millis();sentFbValid=false;
   }

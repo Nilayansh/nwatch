@@ -183,7 +183,7 @@ if __name__ == "__main__":
         print("No ESP32-C3 USB serial port found (/dev/cu.usbmodem*). Plug in your ESP32-C3 first!")
         sys.exit(1)
     ser_handle = serial.Serial(p, 115200, timeout=0.05, dsrdtr=False, rtscts=False)
-    ser_handle.dtr = False
+    ser_handle.dtr = True
     ser_handle.rts = False
     threading.Thread(target=reader_loop, args=(ser_handle,), daemon=True).start()
     print(f"NWatch C3 OLED Viewer running at http://127.0.0.1:{PORT} (port {p})")

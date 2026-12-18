@@ -60,7 +60,8 @@ enum {
   BLE_EVT_MEDIA_PREV      = 5,
   BLE_EVT_MEDIA_VOL_UP    = 6,
   BLE_EVT_MEDIA_VOL_DOWN  = 7,
-  BLE_EVT_MEDIA_MUTE      = 8
+  BLE_EVT_MEDIA_MUTE      = 8,
+  BLE_EVT_LOCK_DEVICE     = 9
 };
 
 enum {
@@ -104,6 +105,7 @@ bool blePhoneSendMacLock();
 bool blePhoneConnected();
 bool blePhoneSecured();
 bool blePhoneReady();
+bool bleCompanionActive();
 const char *blePhoneStateText();
 #ifdef __cplusplus
 }

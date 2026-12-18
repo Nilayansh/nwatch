@@ -143,6 +143,28 @@ class AndroidBridge {
     await _method.invokeMethod('sendMediaControl', {'code': code});
   }
 
+  Future<bool> isLockAdminEnabled() async {
+    try {
+      return await _method.invokeMethod<bool>('isLockAdminEnabled') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> requestLockAdmin() async {
+    try {
+      await _method.invokeMethod('requestLockAdmin');
+    } catch (_) {}
+  }
+
+  Future<bool> lockDevice() async {
+    try {
+      return await _method.invokeMethod<bool>('lockDevice') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<({double lat, double lon})?> getCoarseLocation() async {
     try {
       final res = await _method.invokeMethod<Map<dynamic, dynamic>>('getCoarseLocation');

@@ -207,82 +207,205 @@ class _MascotPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final ink = Paint()
       ..color = DeckPalette.ink
-      ..strokeWidth = 2.4
+      ..strokeWidth = 2.2
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+
+    final thinInk = Paint()
+      ..color = DeckPalette.ink
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
 
     final fillSkin = Paint()..color = const Color(0xFFF6D6BE);
     final fillShirt = Paint()..color = DeckPalette.ochre;
     final fillBeanie = Paint()..color = DeckPalette.sage;
     final fillWhite = Paint()..color = DeckPalette.softWhite;
+    final fillPillow = Paint()..color = DeckPalette.peach;
+    final fillMug = Paint()..color = DeckPalette.cyan;
 
-    // Tiny cyber antenna on beanie
-    canvas.drawLine(const Offset(42, 16), const Offset(48, 5), ink);
-    canvas.drawCircle(
-      const Offset(49, 4),
-      3.2,
-      Paint()..color = connected ? DeckPalette.cyan : DeckPalette.peach,
-    );
-    canvas.drawCircle(const Offset(49, 4), 3.2, ink);
-
-    // Beanie
-    final beanieRect = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(25, 13, 30, 14),
-      const Radius.circular(10),
-    );
-    canvas.drawRRect(beanieRect, fillBeanie);
-    canvas.drawRRect(beanieRect, ink);
-
-    // Lanky arms
     if (connected) {
-      // Waving / zen arms
+      // Signal waves around glowing antenna
+      canvas.drawArc(
+        const Rect.fromLTWH(43, -1, 14, 14),
+        -0.9,
+        1.4,
+        false,
+        thinInk,
+      );
+      canvas.drawArc(
+        const Rect.fromLTWH(46, 2, 8, 8),
+        -0.9,
+        1.4,
+        false,
+        thinInk,
+      );
+
+      // Perky cyber antenna on beanie
+      canvas.drawLine(const Offset(41, 15), const Offset(47, 5), ink);
+      canvas.drawCircle(const Offset(48, 4), 3.2, Paint()..color = DeckPalette.cyan);
+      canvas.drawCircle(const Offset(48, 4), 3.2, ink);
+
+      // Beanie + cuff
+      final beanie = RRect.fromRectAndRadius(
+        const Rect.fromLTWH(24, 12, 32, 14),
+        const Radius.circular(10),
+      );
+      canvas.drawRRect(beanie, fillBeanie);
+      canvas.drawRRect(beanie, ink);
+      canvas.drawLine(const Offset(25, 22), const Offset(55, 22), thinInk);
+
+      // Waving / cozy arms
       canvas.drawLine(const Offset(24, 56), const Offset(10, 44), ink);
-      canvas.drawLine(const Offset(56, 56), const Offset(70, 40), ink);
-    } else {
-      canvas.drawLine(const Offset(24, 56), const Offset(13, 66), ink);
-      canvas.drawLine(const Offset(56, 56), const Offset(67, 66), ink);
+      canvas.drawCircle(const Offset(9, 43), 3.2, fillSkin);
+      canvas.drawCircle(const Offset(9, 43), 3.2, ink);
+
+      canvas.drawLine(const Offset(56, 56), const Offset(70, 39), ink);
+      canvas.drawCircle(const Offset(71, 38), 3.2, fillSkin);
+      canvas.drawCircle(const Offset(71, 38), 3.2, ink);
+
+      // Hoodie / body
+      final body = RRect.fromRectAndRadius(
+        const Rect.fromLTWH(24, 50, 32, 24),
+        const Radius.circular(9),
+      );
+      canvas.drawRRect(body, fillShirt);
+      canvas.drawRRect(body, ink);
+      // Hoodie strings
+      canvas.drawLine(const Offset(36, 53), const Offset(36, 62), thinInk);
+      canvas.drawLine(const Offset(44, 53), const Offset(44, 62), thinInk);
+
+      // Ears
+      canvas.drawCircle(const Offset(20, 37), 3.5, fillSkin);
+      canvas.drawCircle(const Offset(20, 37), 3.5, ink);
+      canvas.drawCircle(const Offset(60, 37), 3.5, fillSkin);
+      canvas.drawCircle(const Offset(60, 37), 3.5, ink);
+
+      // Head
+      final head = RRect.fromRectAndRadius(
+        const Rect.fromLTWH(21, 21, 38, 32),
+        const Radius.circular(16),
+      );
+      canvas.drawRRect(head, fillSkin);
+      canvas.drawRRect(head, ink);
+
+      // Hair tuft
+      canvas.drawLine(const Offset(31, 22), const Offset(29, 18), thinInk);
+      canvas.drawLine(const Offset(35, 21), const Offset(35, 17), thinInk);
+
+      // Big goofy eyes
+      canvas.drawCircle(const Offset(33, 35), 5.2, fillWhite);
+      canvas.drawCircle(const Offset(47, 35), 5.2, fillWhite);
+      canvas.drawCircle(const Offset(33, 35), 5.2, ink);
+      canvas.drawCircle(const Offset(47, 35), 5.2, ink);
+      canvas.drawCircle(const Offset(34.5, 35), 1.9, Paint()..color = DeckPalette.ink);
+      canvas.drawCircle(const Offset(48.5, 35), 1.9, Paint()..color = DeckPalette.ink);
+
+      // Cozy smile
+      canvas.drawArc(const Rect.fromLTWH(34, 40, 12, 8), 0.2, 2.7, false, ink);
+      return;
     }
 
-    // Shirt / body
-    final body = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(24, 50, 32, 24),
+    // OFFLINE / COZY NAP SCENE: slumped on a pillow with coffee mug + Zzz
+    // Pillow / desk cushion at bottom
+    final pillow = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(6, 62, 56, 15),
+      const Radius.circular(8),
+    );
+    canvas.drawRRect(pillow, fillPillow);
+    canvas.drawRRect(pillow, ink);
+
+    // Tiny cyber coffee mug on the right
+    final mug = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(63, 62, 13, 14),
+      const Radius.circular(3),
+    );
+    canvas.drawRRect(mug, fillMug);
+    canvas.drawRRect(mug, ink);
+    canvas.drawArc(const Rect.fromLTWH(74, 65, 5, 7), -1.4, 2.8, false, ink);
+    // Steam wisps
+    canvas.drawArc(const Rect.fromLTWH(66, 54, 4, 6), 1.2, 2.2, false, thinInk);
+    canvas.drawArc(const Rect.fromLTWH(70, 52, 4, 6), -1.8, 2.2, false, thinInk);
+
+    // Drooping antenna
+    canvas.drawLine(const Offset(34, 24), const Offset(25, 17), ink);
+    canvas.drawCircle(const Offset(24, 17), 2.8, fillPillow);
+    canvas.drawCircle(const Offset(24, 17), 2.8, ink);
+
+    // Tilted beanie + cuff
+    canvas.save();
+    canvas.translate(36, 36);
+    canvas.rotate(-0.18);
+    final beanie = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(-16, -21, 32, 13),
       const Radius.circular(9),
+    );
+    canvas.drawRRect(beanie, fillBeanie);
+    canvas.drawRRect(beanie, ink);
+    canvas.drawLine(const Offset(-15, -11), const Offset(15, -11), thinInk);
+    canvas.restore();
+
+    // Cozy hoodie shoulders resting on pillow
+    final body = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(16, 50, 38, 16),
+      const Radius.circular(8),
     );
     canvas.drawRRect(body, fillShirt);
     canvas.drawRRect(body, ink);
 
-    // Head
+    // Folded resting arms on pillow
+    final leftArm = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(12, 57, 22, 9),
+      const Radius.circular(5),
+    );
+    canvas.drawRRect(leftArm, fillShirt);
+    canvas.drawRRect(leftArm, ink);
+
+    // Resting head tilted onto pillow
     final head = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(21, 22, 38, 32),
-      const Radius.circular(16),
+      const Rect.fromLTWH(16, 26, 38, 30),
+      const Radius.circular(15),
     );
     canvas.drawRRect(head, fillSkin);
     canvas.drawRRect(head, ink);
 
-    // Big goofy eyes
-    canvas.drawCircle(const Offset(33, 36), 5.2, fillWhite);
-    canvas.drawCircle(const Offset(47, 36), 5.2, fillWhite);
-    canvas.drawCircle(const Offset(33, 36), 5.2, ink);
-    canvas.drawCircle(const Offset(47, 36), 5.2, ink);
+    // Cozy closed eyes (happy sleepy arcs)
+    canvas.drawArc(const Rect.fromLTWH(24, 37, 8, 5), 0.2, 2.7, false, ink);
+    canvas.drawArc(const Rect.fromLTWH(38, 37, 8, 5), 0.2, 2.7, false, ink);
 
-    if (connected) {
-      canvas.drawCircle(const Offset(34, 36), 1.8, Paint()..color = DeckPalette.ink);
-      canvas.drawCircle(const Offset(48, 36), 1.8, Paint()..color = DeckPalette.ink);
-      // Cozy smile
-      canvas.drawArc(
-        const Rect.fromLTWH(34, 41, 12, 8),
-        0.2,
-        2.7,
-        false,
-        ink,
-      );
-    } else {
-      // Sleepy half-lids
-      canvas.drawLine(const Offset(28, 36), const Offset(38, 36), ink);
-      canvas.drawLine(const Offset(42, 36), const Offset(52, 36), ink);
-      canvas.drawCircle(const Offset(40, 46), 2.5, ink);
+    // Rosy cheek + tiny snore bubble
+    canvas.drawCircle(
+      const Offset(23, 44),
+      2.6,
+      Paint()..color = DeckPalette.terracotta.withValues(alpha: 0.45),
+    );
+    canvas.drawCircle(
+      const Offset(47, 44),
+      2.6,
+      Paint()..color = DeckPalette.terracotta.withValues(alpha: 0.45),
+    );
+    canvas.drawCircle(const Offset(36, 48), 2.3, fillWhite);
+    canvas.drawCircle(const Offset(36, 48), 2.3, thinInk);
+
+    // Hand-drawn Zzz floating top-right
+    final zStyle = TextStyle(
+      color: DeckPalette.ink,
+      fontWeight: FontWeight.w900,
+      fontFamily: 'monospace',
+      height: 1.0,
+    );
+    void drawZ(String ch, Offset pos, double sz) {
+      final tp = TextPainter(
+        text: TextSpan(text: ch, style: zStyle.copyWith(fontSize: sz)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, pos);
     }
+
+    drawZ('z', const Offset(55, 22), 10);
+    drawZ('Z', const Offset(62, 13), 12);
+    drawZ('Z', const Offset(70, 3), 14);
   }
 
   @override

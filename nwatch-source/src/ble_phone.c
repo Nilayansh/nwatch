@@ -680,4 +680,5 @@ void blePhonePublishStatus(const BleWatchStatus *s,bool notifyNow) {
 bool blePhoneConnected(void) {portENTER_CRITICAL(&view_mux);bool b=view.connected;portEXIT_CRITICAL(&view_mux);return b;}
 bool blePhoneSecured(void) {portENTER_CRITICAL(&view_mux);bool b=view.secured;portEXIT_CRITICAL(&view_mux);return b;}
 bool blePhoneReady(void) {portENTER_CRITICAL(&view_mux);bool b=view.ready;portEXIT_CRITICAL(&view_mux);return b;}
+bool bleCompanionActive(void) {return companion_active || tx_notify_enabled;}
 const char *blePhoneStateText(void) {static char text[32];portENTER_CRITICAL(&view_mux);memcpy(text,view.text,sizeof(text));portEXIT_CRITICAL(&view_mux);return text;}

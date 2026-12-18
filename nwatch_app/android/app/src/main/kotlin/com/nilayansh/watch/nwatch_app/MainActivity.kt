@@ -1,5 +1,7 @@
 package com.nilayansh.watch.nwatch_app
 
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.location.LocationManager
@@ -52,20 +54,22 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "getInstalledApps" -> {
-                        val pm = packageManager
-                        val intent = Intent(Intent.ACTION_MAIN, null)
-                        intent.addCategory(Intent.CATEGORY_LAUNCHER)
-                        val resolveInfos = pm.queryIntentActivities(intent, 0)
-                        val apps = resolveInfos
-                            .mapNotNull { ri ->
-                                val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
-                                if (pkg == packageName) return@mapNotNull null
-                                val label = ri.loadLabel(pm)?.toString() ?: pkg
-                                mapOf("packageName" to pkg, "appName" to label)
-                            }
-                            .distinctBy { it["packageName"] }
-                            .sortedBy { (it["appName"] ?: "").lowercase() }
-                        result.success(apps)
+                        Thread {
+                            val pm = packageManager
+                            val intent = Intent(Intent.ACTION_MAIN, null)
+                            intent.addCategory(Intent.CATEGORY_LAUNCHER)
+                            val resolveInfos = pm.queryIntentActivities(intent, 0)
+                            val apps = resolveInfos
+                                .mapNotNull { ri ->
+                                    val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                                    if (pkg == packageName) return@mapNotNull null
+                                    val label = ri.loadLabel(pm)?.toString() ?: pkg
+                                    mapOf("packageName" to pkg, "appName" to label)
+                                }
+                                .distinctBy { it["packageName"] }
+                                .sortedBy { (it["appName"] ?: "").lowercase() }
+                            runOnUiThread { result.success(apps) }
+                        }.start()
                     }
                     "getPhoneBattery" -> {
                         val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
@@ -131,6 +135,30 @@ class MainActivity : FlutterActivity() {
                             result.success(null)
                         } catch (_: Exception) {
                             result.success(null)
+                        }
+                    }
+                    "isLockAdminEnabled" -> {
+                        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+                        val admin = ComponentName(this, NWatchDeviceAdminReceiver::class.java)
+                        result.success(dpm?.isAdminActive(admin) == true)
+                    }
+                    "requestLockAdmin" -> {
+                        val admin = ComponentName(this, NWatchDeviceAdminReceiver::class.java)
+                        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
+                            putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Allows your NWatch to lock your phone screen remotely.")
+                        }
+                        startActivity(intent)
+                        result.success(true)
+                    }
+                    "lockDevice" -> {
+                        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+                        val admin = ComponentName(this, NWatchDeviceAdminReceiver::class.java)
+                        if (dpm != null && dpm.isAdminActive(admin)) {
+                            dpm.lockNow()
+                            result.success(true)
+                        } else {
+                            result.success(false)
                         }
                     }
                     else -> result.notImplemented()

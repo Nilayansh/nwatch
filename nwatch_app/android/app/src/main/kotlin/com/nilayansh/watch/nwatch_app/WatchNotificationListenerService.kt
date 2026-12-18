@@ -16,6 +16,8 @@ class WatchNotificationListenerService : NotificationListenerService() {
         @Volatile
         var eventSink: EventChannel.EventSink? = null
         private val mainHandler = Handler(Looper.getMainLooper())
+        private val recentNotifs = LinkedHashMap<String, Long>()
+        private const val DEDUPE_WINDOW_MS = 5000L
 
         fun emit(payload: Map<String, Any>) {
             mainHandler.post {
@@ -49,6 +51,21 @@ class WatchNotificationListenerService : NotificationListenerService() {
             ?: ""
 
         if (title.isEmpty() && text.isEmpty()) return
+
+        // Deduplicate rapid re-posts from Android (e.g. summary/badge/silent updates)
+        val nowMs = System.currentTimeMillis()
+        val sig = "$pkg|$title|$text"
+        synchronized(recentNotifs) {
+            val prev = recentNotifs[sig]
+            if (prev != null && nowMs - prev < DEDUPE_WINDOW_MS) {
+                return
+            }
+            recentNotifs[sig] = nowMs
+            if (recentNotifs.size > 32) {
+                val oldestKey = recentNotifs.entries.firstOrNull()?.key
+                if (oldestKey != null) recentNotifs.remove(oldestKey)
+            }
+        }
 
         val pm = applicationContext.packageManager
         val appLabel = try {
